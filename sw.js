@@ -1,5 +1,5 @@
-const C = 'rangpur-app-v4';
-const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'main.js', 'config.js', 'data.js', 'geo.js', 'layers.js', 'controls.js', 'three.module.min.js', 'icon-192.png', 'icon-512.png'];
+const C = 'rangpur-app-v6';
+const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'main.js', 'config.js', 'landmarks.js', 'data.js', 'geo.js', 'layers.js', 'controls.js', 'three.module.min.js', 'icon-192.png', 'icon-512.png'];
 // Every app file comes from one saved set, so old and new files are never mixed.
 // A new version waits until all windows of the app are closed.
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));

@@ -1,6 +1,6 @@
-import { BBOX, SERVERS } from './config.js';
+import { BBOX, WIDE, SERVERS } from './config.js';
 const KEY = 'rangpur.json', STORE = 'rangpur-data';
-const QUERY = `[out:json][timeout:90][maxsize:268435456];(way[highway](${BBOX});way[railway=rail](${BBOX});way[building](${BBOX});relation[building](${BBOX});nw[name](${BBOX}););out geom;`;
+const QUERY = `[out:json][timeout:90][maxsize:268435456];(way[highway](${BBOX});way[railway=rail](${BBOX});way[building](${BBOX});relation[building](${BBOX});nw[name](${BBOX});nwr[amenity~"^(school|college|university|marketplace)$"](${WIDE});nwr[historic](${WIDE});nwr[tourism=museum](${WIDE});nwr[name~"Banker|ব্যাংকার|Tajhat|তাজহাট|RMC|আর ?এম ?সি|Medical|মেডিকেল|Zill|জিলা স্কুল|জেলা স্কুল|City Corporation|সিটি ক|Super ?Market|সুপার ?মার্কেট|ectorate|কালেক্টরেট|Lalba|লালবাগ|Modern|মডার্ন|মডান",i](${WIDE}););out geom;`;
 function parse(text) {
   let j;
   try { j = JSON.parse(text); } catch { throw new Error('The answer was not valid map data (cut off, or an error page).'); }

@@ -1,12 +1,12 @@
 import * as THREE from './three.module.min.js';
-import { LANDMARKS } from './config.js';
+import { findLandmarks, outlines, report } from './landmarks.js';
 import * as store from './data.js';
-import { position } from './geo.js';
+import { project } from './geo.js';
 import { buildLayers } from './layers.js';
 import { addControls } from './controls.js';
 const $ = id => document.getElementById(id), say = t => { $('msg').textContent = t; $('status').hidden = false; };
 const view = { x: 0, y: 0, s: 0.25 };
-let renderer, scene, camera, layer, data, marks = [], dismissed = false, opened = false;
+let renderer, scene, camera, layer, data, marks = [], dismissed = false, opened = false, results = [];
 // Progress text must not reopen a box the person has closed.
 const progress = t => { $('msg').textContent = t; if (!dismissed) $('status').hidden = false; };
 function draw() {
@@ -24,24 +24,19 @@ function show(json) {
   if (layer) { scene.remove(layer); layer.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
   const built = buildLayers(json); layer = built.group; scene.add(layer);
   marks.forEach(m => m.el.remove()); marks = []; $('places').length = 1;
-  const missing = [];
-  for (const [name, re, type] of LANDMARKS) {
-    const named = (e, r) => ['name', 'name:en', 'name:bn', 'alt_name'].some(k => r.test(e.tags[k] || ''));
-    // Only these count as a confirmed position. Everything else is marked "check".
-    const sure = type === 'station'
-      ? e => e.tags.railway === 'station' && named(e, /rangpur|রংপুর/i)
-      : e => !!(e.tags.junction || e.tags.place || /^(traffic_signals|mini_roundabout)$/.test(e.tags.highway));
-    const tagged = json.elements.filter(e => e.tags && position(e));
-    const found = tagged.filter(e => type === 'station' ? e.tags.railway === 'station' || named(e, re) : named(e, re));
-    const rank = e => sure(e) ? 2 : +(e.tags.railway === 'station');
-    const best = found.sort((a, b) => rank(b) - rank(a))[0];
-    if (!best) { missing.push(name); continue; }
-    const el = document.createElement('div'); el.className = 'lm'; el.textContent = name; $('labels').append(el);
-    el.title = `OSM ${best.type}/${best.id}`;
-    const label = sure(best) ? name : `${name} (check: matched “${best.tags.name || best.tags['name:en'] || 'unnamed'}”)`;
-    $('places').add(new Option(label, marks.length)); marks.push({ el, p: position(best) });
+  results = findLandmarks(json.elements);
+  const edges = [];
+  for (const r of results) {
+    if (!r.element) continue;
+    const el = document.createElement('div'); el.className = 'lm'; el.textContent = r.status === 'OSM MATCH' ? r.name : `${r.name} (CHECK)`; $('labels').append(el);
+    $('places').add(new Option(r.status === 'OSM MATCH' ? r.name : `${r.name} (CHECK REQUIRED)`, marks.length));
+    marks.push({ el, p: project(r.at) });
+    for (const g of outlines(r.element)) for (let i = 1; i < g.length; i++) edges.push(...project(g[i - 1]), 3, ...project(g[i]), 3);
   }
-  say(`${built.count.roads} road pieces, ${built.count.buildings} buildings. OSM data date: ${json.osm3s?.timestamp_osm_base?.slice(0, 10) || 'unknown'}.` + (missing.length ? ` Not found by name in OSM: ${missing.join(', ')}.` : ''));
+  const shape = new THREE.BufferGeometry(); shape.setAttribute('position', new THREE.Float32BufferAttribute(edges, 3));
+  const border = new THREE.LineSegments(shape, new THREE.LineBasicMaterial({ color: 0xd7263d })); border.frustumCulled = false; layer.add(border);
+  const missing = results.filter(r => !r.element).map(r => r.name);
+  say(`${built.count.roads} road pieces, ${built.count.buildings} buildings. OSM data date: ${json.osm3s?.timestamp_osm_base?.slice(0, 10) || 'unknown'}.` + (missing.length ? ` NOT FOUND: ${missing.join(', ')}.` : ''));
   draw();
 }
 const zoom = addControls($('map'), view, draw);
@@ -60,6 +55,10 @@ $('get').onclick = async () => {
   $('get').disabled = false;
 };
 $('file').onchange = async e => { if (!e.target.files[0]) return; say('Opening file…'); try { show((await store.readFile(e.target.files[0])).json); opened = true; } catch (x) { say('Could not open that file: ' + x.message); } e.target.value = ''; };
+$('report').onclick = () => {
+  if (!data) return say('Download the map first.');
+  const text = report(results); say(text); navigator.clipboard?.writeText(text).catch(() => {});
+};
 $('close').onclick = () => { dismissed = true; $('status').hidden = true; };
 $('save').onclick = () => {
   if (!data) return say('Download the map first, then save it.');
