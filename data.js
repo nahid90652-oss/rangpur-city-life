@@ -9,14 +9,24 @@ function parse(text) {
   if (!j.elements.some(e => e.tags?.highway && e.geometry)) throw new Error('No roads with coordinates in this data.');
   return j;
 }
-async function keep(text) {
+export async function keep(text) {
   try { await (await caches.open(STORE)).put(KEY, new Response(text)); return true; } catch { return false; }
 }
 export async function loadSaved() {
   try { const hit = await (await caches.open(STORE)).match(KEY); if (hit) return parse(await hit.text()); } catch {}
-  try { const r = await fetch(KEY); if (r.ok) return parse(await r.text()); } catch {}
   return null;
 }
+// The rangpur.json uploaded next to the app, if there is one.
+export async function loadPublished() {
+  try {
+    const r = await fetch(KEY, { cache: 'no-cache' });
+    if (!r.ok) return null;
+    const text = await r.text();
+    return { text, json: parse(text) };
+  } catch { return null; }
+}
+const stamp = j => j.osm3s?.timestamp_osm_base || '';
+export const isNewer = (a, b) => stamp(a) > stamp(b);
 async function request(url, say, label) {
   const stop = new AbortController(), start = Date.now();
   let timer, bytes = 0;

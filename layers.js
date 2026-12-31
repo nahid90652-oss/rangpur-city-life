@@ -21,7 +21,7 @@ export function buildLayers(data) {
   };
   for (const e of data.elements) {
     const t = e.tags || {};
-    if (t.building) {
+    if (t.building && t.building !== 'no') {
       if (e.type === 'way') addBuilding(e.geometry);
       else for (const m of e.members || []) if (m.role === 'outer') addBuilding(m.geometry);
       continue;

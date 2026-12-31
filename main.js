@@ -4,7 +4,7 @@ import * as store from './data.js';
 import { position } from './geo.js';
 import { buildLayers } from './layers.js';
 import { addControls } from './controls.js';
-const $ = id => document.getElementById(id), say = t => $('status').textContent = t;
+const $ = id => document.getElementById(id), say = t => { $('msg').textContent = t; $('status').hidden = false; };
 const view = { x: 0, y: 0, s: 0.25 };
 let renderer, scene, camera, layer, data, marks = [];
 function draw() {
@@ -18,20 +18,25 @@ function draw() {
   }
 }
 function show(json) {
-  data = json;
+  data = json; $('get').textContent = 'Update map';
   if (layer) { scene.remove(layer); layer.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
   const built = buildLayers(json); layer = built.group; scene.add(layer);
   marks.forEach(m => m.el.remove()); marks = []; $('places').length = 1;
   const missing = [];
-  for (const [name, re] of LANDMARKS) {
-    const found = json.elements.filter(e => e.tags && ['name', 'name:en', 'name:bn', 'alt_name'].some(k => re.test(e.tags[k] || '')) && position(e));
-    // Prefer the junction or station itself over shops that share the name.
-    const rank = e => +!!(e.tags.railway === 'station' || e.tags.junction || e.tags.place || /traffic_signals|mini_roundabout/.test(e.tags.highway) || (e.type === 'way' && e.tags.highway));
+  for (const [name, re, type] of LANDMARKS) {
+    const named = (e, r) => ['name', 'name:en', 'name:bn', 'alt_name'].some(k => r.test(e.tags[k] || ''));
+    // Only these count as a confirmed position. Everything else is marked "check".
+    const sure = type === 'station'
+      ? e => e.tags.railway === 'station' && named(e, /rangpur|রংপুর/i)
+      : e => !!(e.tags.junction || e.tags.place || /^(traffic_signals|mini_roundabout)$/.test(e.tags.highway));
+    const tagged = json.elements.filter(e => e.tags && position(e));
+    const found = tagged.filter(e => type === 'station' ? e.tags.railway === 'station' || named(e, re) : named(e, re));
+    const rank = e => sure(e) ? 2 : +(e.tags.railway === 'station');
     const best = found.sort((a, b) => rank(b) - rank(a))[0];
     if (!best) { missing.push(name); continue; }
     const el = document.createElement('div'); el.className = 'lm'; el.textContent = name; $('labels').append(el);
     el.title = `OSM ${best.type}/${best.id}`;
-    const label = rank(best) ? name : `${name} (check: matched “${best.tags.name || best.tags['name:en']}”)`;
+    const label = sure(best) ? name : `${name} (check: matched “${best.tags.name || best.tags['name:en'] || 'unnamed'}”)`;
     $('places').add(new Option(label, marks.length)); marks.push({ el, p: position(best) });
   }
   say(`${built.count.roads} road pieces, ${built.count.buildings} buildings. OSM data date: ${json.osm3s?.timestamp_osm_base?.slice(0, 10) || 'unknown'}.` + (missing.length ? ` Not found by name in OSM: ${missing.join(', ')}.` : ''));
@@ -47,11 +52,12 @@ $('get').onclick = async () => {
     const { json, saved } = await store.download(say);
     say('Drawing the map…'); await new Promise(r => setTimeout(r, 50));
     show(json);
-    if (!saved) say($('status').textContent + ' WARNING: could not store the map on this phone. Tap Save file.');
+    if (!saved) say($('msg').textContent + ' WARNING: could not store the map on this phone. Tap Save file.');
   } catch (e) { say('Download failed. ' + e.message + (data ? ' Your previous map is still shown.' : '')); }
   $('get').disabled = false;
 };
 $('file').onchange = async e => { if (!e.target.files[0]) return; say('Opening file…'); try { show((await store.readFile(e.target.files[0])).json); } catch (x) { say('Could not open that file: ' + x.message); } e.target.value = ''; };
+$('close').onclick = () => { $('status').hidden = true; };
 $('save').onclick = () => {
   if (!data) return say('Download the map first, then save it.');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = 'rangpur.json'; a.click();
@@ -62,7 +68,12 @@ try {
   scene = new THREE.Scene(); scene.background = new THREE.Color(0xe9ede4); camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
   const size = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight, false); draw(); };
   addEventListener('resize', size); size();
+  $('map').addEventListener('webglcontextrestored', () => setTimeout(draw, 50));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
   const saved = await store.loadSaved();
   if (saved) show(saved); else say('No map yet. Connect to the internet and tap Download map.');
+  store.loadPublished().then(async found => {
+    if (found && (!data || store.isNewer(found.json, data))) { show(found.json); await store.keep(found.text); }
+  });
 } catch (e) { say('This browser could not start the map: ' + e.message); }
 navigator.serviceWorker?.register('sw.js').catch(() => {});
