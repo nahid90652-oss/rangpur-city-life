@@ -1,65 +1,81 @@
 import * as THREE from './three.module.min.js';
+import { findLandmarks, outlines, report } from './landmarks.js';
 import * as store from './data.js';
 import { project } from './geo.js';
-import { findLandmarks, report } from './landmarks.js';
-import { createCity } from './city.js';
-import { createCamera } from './camera.js';
-const $ = id => document.getElementById(id), say = t => $('msg').textContent = t;
-const QUALITY = { Low: { near: 120, far: 400, ratio: .75 }, Medium: { near: 200, far: 600, ratio: 1 }, High: { near: 300, far: 850, ratio: 1.25 } };
-let city, data, marks = [], results = [], scale = 1, frames = 0, since = performance.now(), last = 0, good = 0, chunks = 0;
-const renderer = new THREE.WebGLRenderer({ canvas: $('view'), powerPreference: 'default' });
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0xbfd8ea);
-const camera = new THREE.PerspectiveCamera(55, 1, 2, 2500), cam = createCamera(camera, $('view'));
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshBasicMaterial({ color: 0x9dae86 }));
-ground.rotation.x = -Math.PI / 2; ground.position.y = -.5; scene.add(ground);
-const quality = () => QUALITY[$('quality').value];
-function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, quality().ratio) * scale); renderer.setSize(innerWidth, innerHeight, false);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+import { buildLayers } from './layers.js';
+import { addControls } from './controls.js';
+const $ = id => document.getElementById(id), say = t => { $('msg').textContent = t; $('status').hidden = false; };
+const view = { x: 0, y: 0, s: 0.25 };
+let renderer, scene, camera, layer, data, marks = [], dismissed = false, opened = false, results = [];
+// Progress text must not reopen a box the person has closed.
+const progress = t => { $('msg').textContent = t; if (!dismissed) $('status').hidden = false; };
+function draw() {
+  if (!renderer) return;
+  const w = innerWidth / 2 / view.s, h = innerHeight / 2 / view.s;
+  Object.assign(camera, { left: -w, right: w, top: h, bottom: -h });
+  camera.position.set(view.x, view.y, 100); camera.updateProjectionMatrix(); renderer.render(scene, camera);
+  for (const m of marks) {
+    m.el.style.left = innerWidth / 2 + (m.p[0] - view.x) * view.s + 'px';
+    m.el.style.top = innerHeight / 2 - (m.p[1] - view.y) * view.s + 'px';
+  }
 }
 function show(json) {
-  data = json; city?.dispose(); city = createCity(json, scene); $('get').textContent = 'Update map';
-  marks.forEach(m => m.el.remove()); marks = []; $('places').length = 1; results = findLandmarks(json.elements);
+  data = json; $('get').textContent = 'Update map';
+  if (layer) { scene.remove(layer); layer.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  const built = buildLayers(json); layer = built.group; scene.add(layer);
+  marks.forEach(m => m.el.remove()); marks = []; $('places').length = 1;
+  results = findLandmarks(json.elements);
+  const edges = [];
   for (const r of results) {
     if (!r.element) continue;
-    const [x, y] = project(r.at), name = r.status === 'OSM MATCH' ? r.name : `${r.name} (CHECK)`;
-    const el = document.createElement('div'); el.className = 'lm'; el.textContent = name; $('labels').append(el);
-    $('places').add(new Option(name, marks.length)); marks.push({ el, p: new THREE.Vector3(x, 20, -y) });
+    const el = document.createElement('div'); el.className = 'lm'; el.textContent = r.status === 'OSM MATCH' ? r.name : `${r.name} (CHECK)`; $('labels').append(el);
+    $('places').add(new Option(r.status === 'OSM MATCH' ? r.name : `${r.name} (CHECK REQUIRED)`, marks.length));
+    marks.push({ el, p: project(r.at) });
+    for (const g of outlines(r.element)) for (let i = 1; i < g.length; i++) edges.push(...project(g[i - 1]), 3, ...project(g[i]), 3);
   }
-  const c = city.count; say(`${c.roads} road pieces, ${c.buildings} buildings (${c.realHeights} with OSM height, the rest estimated).`);
+  const shape = new THREE.BufferGeometry(); shape.setAttribute('position', new THREE.Float32BufferAttribute(edges, 3));
+  const border = new THREE.LineSegments(shape, new THREE.LineBasicMaterial({ color: 0xd7263d })); border.frustumCulled = false; layer.add(border);
+  const missing = results.filter(r => !r.element).map(r => r.name);
+  say(`${built.count.roads} road pieces, ${built.count.buildings} buildings. OSM data date: ${json.osm3s?.timestamp_osm_base?.slice(0, 10) || 'unknown'}.` + (missing.length ? ` NOT FOUND: ${missing.join(', ')}.` : ''));
+  draw();
 }
-// 30 FPS cap; lower resolution and distance when slow, restore after a steady spell.
-function frame(t) {
-  requestAnimationFrame(frame);
-  if (t - last < 32) return; last = t;
-  cam.update(); const q = quality();
-  if (city) chunks = city.update(cam.goal.x, cam.goal.z, q.near * scale, q.far * scale);
-  renderer.render(scene, camera); frames++;
-  for (const m of marks) {
-    const v = m.p.clone().project(camera), on = v.z < 1 && m.p.distanceTo(camera.position) < 1500;
-    m.el.style.display = on ? '' : 'none';
-    if (on) { m.el.style.left = (v.x + 1) / 2 * innerWidth + 'px'; m.el.style.top = (1 - v.y) / 2 * innerHeight + 'px'; }
-  }
-  if (t - since > 3000) {
-    const fps = frames * 1000 / (t - since); frames = 0; since = t;
-    if (fps < 25 && scale > .6) { scale -= .1; good = 0; resize(); }
-    else if (fps > 28 && scale < 1 && ++good >= 5) { scale += .1; good = 0; resize(); }
-    const heap = performance.memory ? `, JS memory ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB` : '';
-    $('stats').textContent = `${fps.toFixed(0)} FPS, ${chunks} chunks, ${renderer.info.render.triangles} triangles, detail ${Math.round(scale * 100)}%${heap}`;
-  }
-}
-$('quality').onchange = () => { scale = 1; resize(); };
-$('left').onclick = () => cam.goal.yaw -= .4; $('right').onclick = () => cam.goal.yaw += .4;
-$('in').onclick = () => cam.zoom(.7); $('out').onclick = () => cam.zoom(1.4);
-$('tilt').onclick = () => cam.goal.pitch = cam.goal.pitch > 1 ? .35 : cam.goal.pitch > .6 ? 1.3 : .8;
-$('places').onchange = e => { const m = marks[e.target.value]; if (e.target.value && m) Object.assign(cam.goal, { x: m.p.x, z: m.p.z, dist: 200 }); };
-$('report').onclick = () => say(data ? report(results) : 'Load the map first.');
+const zoom = addControls($('map'), view, draw);
+$('in').onclick = () => zoom(1.5); $('out').onclick = () => zoom(1 / 1.5);
+$('home').onclick = () => { Object.assign(view, { x: 0, y: 0, s: 0.25 }); draw(); };
+$('places').onchange = e => { const m = marks[e.target.value]; if (e.target.value && m) { view.x = m.p[0]; view.y = m.p[1]; view.s = 1.5; draw(); } };
 $('get').onclick = async () => {
-  $('get').disabled = true;
-  try { show((await store.download(say, data)).json); } catch (e) { say('Download failed. ' + e.message); }
+  $('get').disabled = true; dismissed = false;
+  try {
+    const { json, saved } = await store.download(progress, data);
+    opened = false;
+    progress('Drawing the map…'); await new Promise(r => setTimeout(r, 50));
+    show(json);
+    if (!saved) say($('msg').textContent + ' WARNING: could not store the map on this phone. Tap Save file.');
+  } catch (e) { say('Download failed. ' + e.message + (data ? ' Your previous map is still shown.' : '')); }
   $('get').disabled = false;
 };
-$('file').onchange = async e => { try { show((await store.readFile(e.target.files[0])).json); } catch (x) { say('Could not open: ' + x.message); } };
-addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
-store.loadSaved().then(async s => { if (s) show(s.json); else { const p = await store.loadPublished(); if (p) show(p.json); else say('No map yet. Tap Download map.'); } }).catch(e => say('Could not load: ' + e.message));
+$('file').onchange = async e => { if (!e.target.files[0]) return; say('Opening file…'); try { show((await store.readFile(e.target.files[0])).json); opened = true; } catch (x) { say('Could not open that file: ' + x.message); } e.target.value = ''; };
+$('report').onclick = () => {
+  if (!data) return say('Download the map first.');
+  const text = report(results); say(text); navigator.clipboard?.writeText(text).catch(() => {});
+};
+$('close').onclick = () => { dismissed = true; $('status').hidden = true; };
+$('save').onclick = () => {
+  if (!data) return say('Download the map first, then save it.');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = 'rangpur.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('map'), antialias: true });
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0xe9ede4); camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+  const size = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight, false); draw(); };
+  addEventListener('resize', size); size();
+  $('map').addEventListener('webglcontextrestored', () => setTimeout(draw, 50));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
+  const saved = await store.loadSaved();
+  if (saved) { show(saved.json); opened = saved.opened; } else say('No map yet. Connect to the internet and tap Download map.');
+  store.loadPublished().then(async found => {
+    if (found && (!data || (!opened && store.isNewer(found.json, data)))) { show(found.json); await store.keep(found.text); }
+  });
+} catch (e) { say('This browser could not start the map: ' + e.message); }
 navigator.serviceWorker?.register('sw.js').catch(() => {});
