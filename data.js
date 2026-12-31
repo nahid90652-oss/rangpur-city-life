@@ -9,11 +9,12 @@ function parse(text) {
   if (!j.elements.some(e => e.tags?.highway && e.geometry)) throw new Error('No roads with coordinates in this data.');
   return j;
 }
-export async function keep(text) {
-  try { await (await caches.open(STORE)).put(KEY, new Response(text)); return true; } catch { return false; }
+// opened = the person chose this file, so a published map must not replace it by itself.
+export async function keep(text, opened) {
+  try { await (await caches.open(STORE)).put(KEY, new Response(text, { headers: opened ? { 'x-opened': '1' } : {} })); return true; } catch { return false; }
 }
 export async function loadSaved() {
-  try { const hit = await (await caches.open(STORE)).match(KEY); if (hit) return parse(await hit.text()); } catch {}
+  try { const hit = await (await caches.open(STORE)).match(KEY); if (hit) return { json: parse(await hit.text()), opened: hit.headers.has('x-opened') }; } catch {}
   return null;
 }
 // The rangpur.json uploaded next to the app, if there is one.
@@ -54,7 +55,7 @@ async function request(url, say, label) {
     throw e;
   } finally { clearInterval(tick); clearTimeout(timer); }
 }
-export async function download(say) {
+export async function download(say, current) {
   const errors = [];
   for (const [i, url] of SERVERS.entries()) {
     const host = new URL(url).hostname;
@@ -63,6 +64,7 @@ export async function download(say) {
       const text = await request(url, say, `Server ${i + 1} of ${SERVERS.length}`);
       say('Checking the data…');
       const json = parse(text);
+      if (current && isNewer(current, json)) throw new Error('Its data is older than your map, so it was not used.');
       return { json, saved: await keep(text) };
     } catch (e) { errors.push(`${host}: ${e.message}`); }
   }
@@ -70,5 +72,5 @@ export async function download(say) {
 }
 export async function readFile(file) {
   const text = await file.text(), json = parse(text);
-  return { json, saved: await keep(text) };
+  return { json, saved: await keep(text, true) };
 }

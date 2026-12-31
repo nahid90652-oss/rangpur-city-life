@@ -6,7 +6,9 @@ import { buildLayers } from './layers.js';
 import { addControls } from './controls.js';
 const $ = id => document.getElementById(id), say = t => { $('msg').textContent = t; $('status').hidden = false; };
 const view = { x: 0, y: 0, s: 0.25 };
-let renderer, scene, camera, layer, data, marks = [];
+let renderer, scene, camera, layer, data, marks = [], dismissed = false, opened = false;
+// Progress text must not reopen a box the person has closed.
+const progress = t => { $('msg').textContent = t; if (!dismissed) $('status').hidden = false; };
 function draw() {
   if (!renderer) return;
   const w = innerWidth / 2 / view.s, h = innerHeight / 2 / view.s;
@@ -47,17 +49,18 @@ $('in').onclick = () => zoom(1.5); $('out').onclick = () => zoom(1 / 1.5);
 $('home').onclick = () => { Object.assign(view, { x: 0, y: 0, s: 0.25 }); draw(); };
 $('places').onchange = e => { const m = marks[e.target.value]; if (e.target.value && m) { view.x = m.p[0]; view.y = m.p[1]; view.s = 1.5; draw(); } };
 $('get').onclick = async () => {
-  $('get').disabled = true;
+  $('get').disabled = true; dismissed = false;
   try {
-    const { json, saved } = await store.download(say);
-    say('Drawing the map…'); await new Promise(r => setTimeout(r, 50));
+    const { json, saved } = await store.download(progress, data);
+    opened = false;
+    progress('Drawing the map…'); await new Promise(r => setTimeout(r, 50));
     show(json);
     if (!saved) say($('msg').textContent + ' WARNING: could not store the map on this phone. Tap Save file.');
   } catch (e) { say('Download failed. ' + e.message + (data ? ' Your previous map is still shown.' : '')); }
   $('get').disabled = false;
 };
-$('file').onchange = async e => { if (!e.target.files[0]) return; say('Opening file…'); try { show((await store.readFile(e.target.files[0])).json); } catch (x) { say('Could not open that file: ' + x.message); } e.target.value = ''; };
-$('close').onclick = () => { $('status').hidden = true; };
+$('file').onchange = async e => { if (!e.target.files[0]) return; say('Opening file…'); try { show((await store.readFile(e.target.files[0])).json); opened = true; } catch (x) { say('Could not open that file: ' + x.message); } e.target.value = ''; };
+$('close').onclick = () => { dismissed = true; $('status').hidden = true; };
 $('save').onclick = () => {
   if (!data) return say('Download the map first, then save it.');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = 'rangpur.json'; a.click();
@@ -71,9 +74,9 @@ try {
   $('map').addEventListener('webglcontextrestored', () => setTimeout(draw, 50));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
   const saved = await store.loadSaved();
-  if (saved) show(saved); else say('No map yet. Connect to the internet and tap Download map.');
+  if (saved) { show(saved.json); opened = saved.opened; } else say('No map yet. Connect to the internet and tap Download map.');
   store.loadPublished().then(async found => {
-    if (found && (!data || store.isNewer(found.json, data))) { show(found.json); await store.keep(found.text); }
+    if (found && (!data || (!opened && store.isNewer(found.json, data)))) { show(found.json); await store.keep(found.text); }
   });
 } catch (e) { say('This browser could not start the map: ' + e.message); }
 navigator.serviceWorker?.register('sw.js').catch(() => {});
