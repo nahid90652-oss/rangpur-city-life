@@ -7,5 +7,5 @@ export const LANDMARKS = [
   ['Jahaj Company Mor', /(jahaj|jahaz) ?company|জাহাজ ?কোম্পানি/i],
   ['Payra Chattar', /pa[iy]ra|পায়রা|পায়রা/i],
   ['Kachari Bazar', /ka(ch|c)ha?ri|কাচারী|কাচারি|কাছারি/i],
-  ['Rangpur Railway Station', /rangpur.*(railway|station)|রংপুর.*(স্টেশন|ষ্টেশন)/i]
+  ['Rangpur Railway Station', /(rangpur.*railway|রংপুর.*রেল)/i, 'station']
 ];
