@@ -1,31 +1,17 @@
-# Rangpur City Life: Phase 1 map (Build 3.1)
+# Rangpur City Life 3D: Phase 2.1 (3D base)
+NOT tested with real Rangpur data or on a phone. Keep it in its own repository so Phase 1 stays untouched.
 
-Status: NOT yet tested with real Rangpur data or on a real Android phone.
+## Android steps
+1. github.com > + > New repository > rangpur-city-3d, Public.
+2. "uploading an existing file": select all files in this folder, commit to main.
+3. Settings > Pages > Deploy from a branch > main, / (root) > Save. Wait 10 minutes.
+4. Open https://YOUR-USERNAME.github.io/rangpur-city-3d/ in Chrome. Use Download map if none appears.
+5. One finger moves; two fingers zoom, twist to rotate, slide up/down to tilt.
+6. On each of Low, Medium, High move around for 5 minutes. Note FPS, chunks, JS memory, heat, crashes.
 
-A flat map of Rangpur drawn with Three.js from OpenStreetMap data. No build step.
-Live site (after GitHub Pages is on): https://nahid90652-oss.github.io/rangpur-city-life/
-
-## Turn on GitHub Pages
-Repository Settings > Pages > Source: Deploy from a branch > main, / (root) > Save.
-
-## Use
-Download map / Update map: gets data from OpenStreetMap servers. Older data never replaces a newer map.
-Save file: saves rangpur.json. Uploaded next to index.html, visitors load it automatically.
-Open file: loads a saved map and keeps it until you tap Update map.
-
-## Updating the app
-Upload all changed files in one commit, then raise the cache name in sw.js (rangpur-app-v4) and the
-build number in index.html. Wait 10 minutes. On the phone, open the site online, close every tab and
-app window of it, then open it again.
-
-## Files
-index.html, style.css, main.js, config.js (area, servers, landmarks), data.js, geo.js, layers.js,
-controls.js, sw.js (offline), manifest.webmanifest, icons, three.module.min.js (MIT, THREE-LICENSE.txt).
-
-## Limitations
-No road names, search, GPS, water or parks. Building courtyards are filled; split outlines are skipped.
-Area is about 9 x 10 km. OpenStreetMap may be incomplete. Landmark matches marked "check" need checking.
-Map servers may be busy or refuse requests.
-
-## Data
-Map data (c) OpenStreetMap contributors, ODbL: https://www.openstreetmap.org/copyright
+## Done
+3D buildings from OSM footprints and heights (else estimated), roads with centre dashes, 13 landmark labels,
+250 m chunks, two detail levels, culling, disposal, 30 FPS cap, adaptive detail.
+## Not done
+Windows, doors, roof details, sidewalks, landmark models, background worker (map file is still read on the main thread),
+rotation/tilt limits tuning. Dashes and widths are generic, not surveyed. Courtyards are filled.

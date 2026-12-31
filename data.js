@@ -1,5 +1,5 @@
 import { BBOX, WIDE, SERVERS } from './config.js';
-const KEY = 'rangpur.json', STORE = 'rangpur-data';
+const KEY = 'rangpur.json', STORE = 'city3d-data';
 const QUERY = `[out:json][timeout:90][maxsize:268435456];(way[highway](${BBOX});way[railway=rail](${BBOX});way[building](${BBOX});relation[building](${BBOX});nw[name](${BBOX});nwr[amenity~"^(school|college|university|marketplace)$"](${WIDE});nwr[historic](${WIDE});nwr[tourism=museum](${WIDE});nwr[name~"Banker|ব্যাংকার|Tajhat|তাজহাট|RMC|আর ?এম ?সি|Medical|মেডিকেল|Zill|জিলা স্কুল|জেলা স্কুল|City Corporation|সিটি ক|Super ?Market|সুপার ?মার্কেট|ectorate|কালেক্টরেট|Lalba|লালবাগ|Modern|মডার্ন|মডান",i](${WIDE}););out geom;`;
 function parse(text) {
   let j;
@@ -14,7 +14,10 @@ export async function keep(text, opened) {
   try { await (await caches.open(STORE)).put(KEY, new Response(text, { headers: opened ? { 'x-opened': '1' } : {} })); return true; } catch { return false; }
 }
 export async function loadSaved() {
-  try { const hit = await (await caches.open(STORE)).match(KEY); if (hit) return { json: parse(await hit.text()), opened: hit.headers.has('x-opened') }; } catch {}
+  try { // this app's own copy first, then (read only) the map saved by the Phase 1 site
+    const hit = await (await caches.open(STORE)).match(KEY) || await (await caches.open('rangpur-data')).match(KEY);
+    if (hit) return { json: parse(await hit.text()), opened: hit.headers.has('x-opened') };
+  } catch {}
   return null;
 }
 // The rangpur.json uploaded next to the app, if there is one.
